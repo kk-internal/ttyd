@@ -8,6 +8,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { ImageAddon } from '@xterm/addon-image';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { ExtraKeysAddon } from './addons/extra-keys';
 import { OverlayAddon } from './addons/overlay';
 import { TouchAddon } from './addons/touch';
 import { ZmodemAddon } from './addons/zmodem';
@@ -52,6 +53,8 @@ export interface ClientOptions {
     trzszDragInitTimeout: number;
     unicodeVersion: string;
     closeOnDisconnect: boolean;
+    // KK: hide the extra-keys bar (Esc, Tab, Ctrl, arrows, ...) shown on touch devices
+    disableExtraKeys: boolean;
 }
 
 export interface FlowControl {
@@ -90,6 +93,7 @@ export class Xterm {
     private clipboardAddon = new ClipboardAddon();
     private webLinksAddon = new WebLinksAddon();
     private touchAddon = new TouchAddon();
+    private extraKeysAddon?: ExtraKeysAddon;
     private webglAddon?: WebglAddon;
     private canvasAddon?: CanvasAddon;
     private zmodemAddon?: ZmodemAddon;
@@ -173,13 +177,20 @@ export class Xterm {
         // otherwise only applied once the server sends its preferences, which is after the shell was
         // spawned with the size measured at the default font, so the first screen wraps at the wrong width.
         const { clientOptions } = this.options;
-        for (const [key, value] of Object.entries(this.parseOptsFromUrlQuery(window.location.search))) {
+        const urlOptions = this.parseOptsFromUrlQuery(window.location.search);
+        for (const [key, value] of Object.entries(urlOptions)) {
             if (key in clientOptions) continue;
             terminal.options[key] = value instanceof Object ? { ...terminal.options[key], ...value } : value;
         }
 
         terminal.open(parent);
         terminal.loadAddon(this.touchAddon);
+        // KK: extra-keys bar on touch devices, shown before the first fit so the shell starts at the final size
+        if (this.isTouch) {
+            this.extraKeysAddon = new ExtraKeysAddon(parent, () => this.fitAddon.fit());
+            terminal.loadAddon(this.extraKeysAddon);
+            if (!(urlOptions.disableExtraKeys ?? clientOptions.disableExtraKeys)) this.extraKeysAddon.show();
+        }
         this.syncBackground();
         fitAddon.fit();
     }
@@ -189,6 +200,7 @@ export class Xterm {
     private syncBackground() {
         const background = this.terminal.options.theme?.background;
         if (background) document.body.style.backgroundColor = background;
+        this.extraKeysAddon?.syncColors();
     }
 
     // KK: on mobile the soft keyboard shrinks the visual viewport but not the layout viewport,
@@ -213,7 +225,9 @@ export class Xterm {
                 }
             })
         );
-        register(terminal.onData(data => sendData(data)));
+        register(
+            terminal.onData(data => sendData(this.extraKeysAddon ? this.extraKeysAddon.transformInput(data) : data))
+        );
         register(terminal.onBinary(data => sendData(Uint8Array.from(data, v => v.charCodeAt(0)))));
         register(
             terminal.onResize(({ cols, rows }) => {
@@ -448,6 +462,12 @@ export class Xterm {
                         console.log('[ttyd] Reconnect disabled');
                         this.reconnect = false;
                         this.doReconnect = false;
+                    }
+                    break;
+                case 'disableExtraKeys':
+                    if (value && this.extraKeysAddon?.visible) {
+                        console.log('[ttyd] Extra keys bar disabled');
+                        this.extraKeysAddon.hide();
                     }
                     break;
                 case 'enableZmodem':
