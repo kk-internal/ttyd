@@ -72,6 +72,28 @@ export interface XtermOptions {
     termOptions: ITerminalOptions;
 }
 
+// KK: font size limits for pinch-to-zoom and the A-/A+ keys, and where the user's choice is remembered
+const FONT_SIZE_MIN = 8;
+const FONT_SIZE_MAX = 28;
+const FONT_SIZE_STORAGE_KEY = 'kk-ttyd:fontSize';
+
+function loadUserFontSize(): number | undefined {
+    try {
+        const v = Number.parseInt(window.localStorage.getItem(FONT_SIZE_STORAGE_KEY) ?? '', 10);
+        return v >= FONT_SIZE_MIN && v <= FONT_SIZE_MAX ? v : undefined;
+    } catch {
+        return undefined; // storage blocked (private mode, sandboxed iframe, ...)
+    }
+}
+
+function saveUserFontSize(size: number) {
+    try {
+        window.localStorage.setItem(FONT_SIZE_STORAGE_KEY, String(size));
+    } catch {
+        // not remembered, still applied for this page
+    }
+}
+
 function toDisposable(f: () => void): IDisposable {
     return { dispose: f };
 }
@@ -96,6 +118,8 @@ export class Xterm {
     private touchAddon = new TouchAddon({
         copy: text => this.copyToClipboard(text),
         paste: () => this.pasteFromClipboard(),
+        getFontSize: () => this.getFontSize(),
+        setFontSize: size => this.setFontSize(size),
     });
     private extraKeysAddon?: ExtraKeysAddon;
     private webglAddon?: WebglAddon;
@@ -110,6 +134,8 @@ export class Xterm {
     // KK: the size overlay pops up every time the soft keyboard opens/closes, hide it on touch devices
     private isTouch = window.matchMedia('(pointer: coarse)').matches;
     private resizeOverlay = !this.isTouch;
+    // KK: font size picked by pinch / A-/A+ on this device; wins over the default, url and server font size
+    private userFontSize = this.isTouch ? loadUserFontSize() : undefined;
     private reconnect = true;
     private doReconnect = true;
     private closeOnDisconnect = false;
@@ -187,16 +213,39 @@ export class Xterm {
             terminal.options[key] = value instanceof Object ? { ...terminal.options[key], ...value } : value;
         }
 
+        if (this.userFontSize !== undefined) terminal.options.fontSize = this.userFontSize;
+
         terminal.open(parent);
         terminal.loadAddon(this.touchAddon);
         // KK: extra-keys bar on touch devices, shown before the first fit so the shell starts at the final size
         if (this.isTouch) {
-            this.extraKeysAddon = new ExtraKeysAddon(parent, () => this.fitAddon.fit(), this.pasteFromClipboard);
+            this.extraKeysAddon = new ExtraKeysAddon(
+                parent,
+                () => this.fitAddon.fit(),
+                this.pasteFromClipboard,
+                delta => this.setFontSize(this.getFontSize() + delta)
+            );
             terminal.loadAddon(this.extraKeysAddon);
             if (!(urlOptions.disableExtraKeys ?? clientOptions.disableExtraKeys)) this.extraKeysAddon.show();
         }
         this.syncBackground();
         fitAddon.fit();
+    }
+
+    private getFontSize(): number {
+        return this.terminal.options.fontSize ?? 13;
+    }
+
+    // KK: font size from pinch-to-zoom / A-/A+: refit (which resizes the PTY) and remember it on this device
+    @bind
+    private setFontSize(size: number) {
+        size = Math.min(Math.max(Math.round(size), FONT_SIZE_MIN), FONT_SIZE_MAX);
+        if (size === this.getFontSize()) return;
+        this.terminal.options.fontSize = size;
+        this.fitAddon.fit();
+        this.userFontSize = size;
+        saveUserFontSize(size);
+        this.overlayAddon.showOverlay(`${size}px`, 500);
     }
 
     // KK: copy for the touch selection menu
@@ -458,6 +507,8 @@ export class Xterm {
     @bind
     private applyPreferences(prefs: Preferences) {
         const { terminal, fitAddon, register } = this;
+        // KK: the user's own font size choice on this device beats the server's / url's
+        if (this.userFontSize !== undefined) prefs.fontSize = this.userFontSize;
         if (prefs.enableZmodem || prefs.enableTrzsz) {
             this.zmodemAddon = new ZmodemAddon({
                 zmodem: prefs.enableZmodem,

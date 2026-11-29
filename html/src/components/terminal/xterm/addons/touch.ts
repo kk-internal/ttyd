@@ -6,6 +6,7 @@
 //   - focuses the terminal on tap, which opens the soft keyboard
 //   - long-press selects the word under the finger, dragging extends the selection, and a small
 //     Copy / Paste menu shows up when the finger is lifted (xterm has no touch selection of its own)
+//   - two-finger pinch changes the font size
 import { bind } from 'decko';
 import { IDisposable, ITerminalAddon, Terminal } from '@xterm/xterm';
 
@@ -19,6 +20,12 @@ const MENU_MARGIN = 8; // px
 export interface TouchAddonOptions {
     copy: (text: string) => void;
     paste: () => void;
+    getFontSize: () => number;
+    setFontSize: (size: number) => void;
+}
+
+function touchDistance(touches: TouchList): number {
+    return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
 }
 
 interface Cell {
@@ -48,7 +55,11 @@ export class TouchAddon implements ITerminalAddon {
     private anchorStart = 0;
     private anchorEnd = 0;
     private menu?: HTMLElement;
-    private targetListeners?: IDisposable;
+    private targetListeners = new Map<EventTarget, IDisposable>();
+    private multiTouch = false; // the current gesture had more than one finger
+    private pinching = false;
+    private pinchStartDistance = 1;
+    private pinchStartFontSize = 0;
 
     constructor(private options: TouchAddonOptions) {}
 
@@ -61,6 +72,8 @@ export class TouchAddon implements ITerminalAddon {
         this.listen(element, 'touchstart', this.onTouchStart);
         // the long-press is ours: no native context menu / callout while a finger is down
         this.listen(element, 'contextmenu', this.onContextMenu);
+        this.listen(element, 'gesturestart', this.onGesture);
+        this.listen(element, 'gesturechange', this.onGesture);
         this.disposables.push(
             terminal.onSelectionChange(() => {
                 if (!terminal.hasSelection()) this.hideMenu();
@@ -74,7 +87,7 @@ export class TouchAddon implements ITerminalAddon {
         this.stopMomentum();
         this.cancelLongPress();
         this.hideMenu();
-        this.untrackTarget();
+        this.untrackTargets();
         for (const d of this.disposables) d.dispose();
         this.disposables.length = 0;
     }
@@ -89,9 +102,9 @@ export class TouchAddon implements ITerminalAddon {
     // touchmove/touchend/touchcancel are always dispatched to the node the touch started on, even after it
     // was removed from the document. xterm's DOM renderer rebuilds its row spans whenever the selection
     // changes, so listeners on the terminal element would stop seeing the touch mid-gesture (no drag, no
-    // menu). Listen on the start target itself for the duration of the touch.
+    // menu). Listen on each finger's start target itself for the duration of the gesture.
     private trackTarget(target: EventTarget) {
-        this.untrackTarget();
+        if (this.targetListeners.has(target)) return;
         const opts = { passive: false };
         const move = this.onTouchMove as EventListener;
         const end = this.onTouchEnd as EventListener;
@@ -99,43 +112,72 @@ export class TouchAddon implements ITerminalAddon {
         target.addEventListener('touchmove', move, opts);
         target.addEventListener('touchend', end, opts);
         target.addEventListener('touchcancel', cancel, opts);
-        this.targetListeners = {
+        this.targetListeners.set(target, {
             dispose: () => {
                 target.removeEventListener('touchmove', move);
                 target.removeEventListener('touchend', end);
                 target.removeEventListener('touchcancel', cancel);
             },
-        };
+        });
     }
 
-    private untrackTarget() {
-        this.targetListeners?.dispose();
-        this.targetListeners = undefined;
+    private untrackTargets() {
+        for (const d of this.targetListeners.values()) d.dispose();
+        this.targetListeners.clear();
     }
 
     @bind
     private onTouchStart(e: TouchEvent) {
-        if (e.touches.length !== 1) {
+        if (e.touches.length === 1) {
+            this.untrackTargets();
+            if (e.target) this.trackTarget(e.target);
+            this.stopMomentum();
+            const t = e.touches[0];
+            this.touching = true;
+            this.multiTouch = false;
+            this.pinching = false;
+            this.startX = this.lastX = t.clientX;
+            this.startY = this.lastY = t.clientY;
+            this.startTime = this.lastTime = e.timeStamp;
+            this.velocity = 0;
+            this.remainder = 0;
+            this.moved = false;
+            this.selecting = false;
             this.cancelLongPress();
+            this.longPressTimer = window.setTimeout(this.onLongPress, LONG_PRESS_MS);
             return;
         }
+
+        // a second finger: pinch to change the font size. Anything the first finger started is abandoned.
         if (e.target) this.trackTarget(e.target);
-        this.stopMomentum();
-        const t = e.touches[0];
-        this.touching = true;
-        this.startX = this.lastX = t.clientX;
-        this.startY = this.lastY = t.clientY;
-        this.startTime = this.lastTime = e.timeStamp;
-        this.velocity = 0;
-        this.remainder = 0;
-        this.moved = false;
-        this.selecting = false;
+        e.preventDefault();
         this.cancelLongPress();
-        this.longPressTimer = window.setTimeout(this.onLongPress, LONG_PRESS_MS);
+        this.stopMomentum();
+        this.multiTouch = true;
+        this.moved = true;
+        if (this.selecting) {
+            this.selecting = false;
+            this.terminal.clearSelection();
+        }
+        this.hideMenu();
+        if (e.touches.length === 2) {
+            this.pinching = true;
+            this.pinchStartDistance = Math.max(touchDistance(e.touches), 1);
+            this.pinchStartFontSize = this.options.getFontSize();
+        } else {
+            this.pinching = false;
+        }
     }
 
     @bind
     private onTouchMove(e: TouchEvent) {
+        if (this.multiTouch) {
+            // the finger left after a pinch, or 3+ fingers: never scroll or select
+            e.preventDefault();
+            e.stopPropagation();
+            if (this.pinching && e.touches.length === 2) this.pinchTo(touchDistance(e.touches));
+            return;
+        }
         if (e.touches.length !== 1) return;
         const t = e.touches[0];
         this.lastX = t.clientX;
@@ -165,10 +207,19 @@ export class TouchAddon implements ITerminalAddon {
 
     @bind
     private onTouchEnd(e: TouchEvent) {
-        if (e.touches.length > 0) return;
-        this.untrackTarget();
+        if (e.touches.length > 0) {
+            if (e.touches.length < 2) this.pinching = false;
+            return;
+        }
+        this.untrackTargets();
         this.touching = false;
         this.cancelLongPress();
+        if (this.multiTouch) {
+            this.multiTouch = false;
+            this.pinching = false;
+            e.preventDefault();
+            return;
+        }
         if (this.selecting) {
             this.selecting = false;
             e.preventDefault();
@@ -195,11 +246,28 @@ export class TouchAddon implements ITerminalAddon {
 
     @bind
     private onTouchCancel() {
-        this.untrackTarget();
+        this.untrackTargets();
         this.touching = false;
         this.selecting = false;
+        this.multiTouch = false;
+        this.pinching = false;
         this.cancelLongPress();
         this.stopMomentum();
+    }
+
+    // ---------- pinch to zoom ----------
+
+    private pinchTo(distance: number) {
+        const scale = distance / this.pinchStartDistance;
+        const size = Math.round(this.pinchStartFontSize * scale);
+        // setFontSize clamps and ignores no-op changes, so the PTY is only resized on whole-pixel steps
+        this.options.setFontSize(size);
+    }
+
+    // Safari fires its own (non-standard) gesture events for pinch and zooms the page unless they're cancelled
+    @bind
+    private onGesture(e: Event) {
+        e.preventDefault();
     }
 
     @bind

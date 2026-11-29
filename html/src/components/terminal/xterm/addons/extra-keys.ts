@@ -15,6 +15,8 @@ interface KeyDef {
     modifier?: Modifier;
     // paste from the clipboard instead of sending a sequence
     paste?: boolean;
+    // change the font size by this many px
+    fontStep?: number;
     // returns the sequence to send, given the active modifiers
     send?: (mods: Mods, app: boolean) => string;
 }
@@ -66,6 +68,8 @@ const KEYS: KeyDef[] = [
     { label: '~', title: '~', send: charKey('~') },
     { label: '/', title: '/', send: charKey('/') },
     { label: '-', title: '-', send: charKey('-') },
+    { label: 'A−', title: 'Smaller text', fontStep: -1 },
+    { label: 'A+', title: 'Larger text', fontStep: 1 },
 ];
 
 // Ctrl applied to a single character, the way a hardware keyboard sends it
@@ -120,7 +124,8 @@ export class ExtraKeysAddon implements ITerminalAddon {
     constructor(
         private container: HTMLElement,
         private onLayoutChange: () => void,
-        private onPaste: () => void
+        private onPaste: () => void,
+        private onFontStep: (delta: number) => void
     ) {}
 
     activate(terminal: Terminal): void {
@@ -220,6 +225,8 @@ export class ExtraKeysAddon implements ITerminalAddon {
             this.releaseOnce();
             this.onPaste();
             return; // onPaste restores focus itself (it may show a dialog first)
+        } else if (key.fontStep) {
+            this.onFontStep(key.fontStep);
         } else if (key.send) {
             const app = this.terminal.modes.applicationCursorKeysMode;
             this.send(key.send(this.activeMods(), app));
