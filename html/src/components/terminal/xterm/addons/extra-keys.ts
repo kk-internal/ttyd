@@ -13,6 +13,8 @@ interface KeyDef {
     label: string;
     title: string;
     modifier?: Modifier;
+    // paste from the clipboard instead of sending a sequence
+    paste?: boolean;
     // returns the sequence to send, given the active modifiers
     send?: (mods: Mods, app: boolean) => string;
 }
@@ -51,6 +53,7 @@ const KEYS: KeyDef[] = [
     { label: 'Ctrl', title: 'Ctrl (tap: next key, double-tap: lock)', modifier: 'ctrl' },
     { label: 'Alt', title: 'Alt (tap: next key, double-tap: lock)', modifier: 'alt' },
     { label: '^C', title: 'Ctrl+C', send: () => '\x03' },
+    { label: 'Paste', title: 'Paste from clipboard', paste: true },
     { label: '←', title: 'Left', send: cursorKey('D') },
     { label: '↓', title: 'Down', send: cursorKey('B') },
     { label: '↑', title: 'Up', send: cursorKey('A') },
@@ -116,7 +119,8 @@ export class ExtraKeysAddon implements ITerminalAddon {
 
     constructor(
         private container: HTMLElement,
-        private onLayoutChange: () => void
+        private onLayoutChange: () => void,
+        private onPaste: () => void
     ) {}
 
     activate(terminal: Terminal): void {
@@ -212,6 +216,10 @@ export class ExtraKeysAddon implements ITerminalAddon {
         e.preventDefault();
         if (key.modifier) {
             this.toggleModifier(key.modifier);
+        } else if (key.paste) {
+            this.releaseOnce();
+            this.onPaste();
+            return; // onPaste restores focus itself (it may show a dialog first)
         } else if (key.send) {
             const app = this.terminal.modes.applicationCursorKeysMode;
             this.send(key.send(this.activeMods(), app));

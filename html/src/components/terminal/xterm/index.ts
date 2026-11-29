@@ -8,6 +8,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { ImageAddon } from '@xterm/addon-image';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { copyText, readText, showPasteDialog } from './addons/clipboard';
 import { ExtraKeysAddon } from './addons/extra-keys';
 import { OverlayAddon } from './addons/overlay';
 import { TouchAddon } from './addons/touch';
@@ -92,7 +93,10 @@ export class Xterm {
     private overlayAddon = new OverlayAddon();
     private clipboardAddon = new ClipboardAddon();
     private webLinksAddon = new WebLinksAddon();
-    private touchAddon = new TouchAddon();
+    private touchAddon = new TouchAddon({
+        copy: text => this.copyToClipboard(text),
+        paste: () => this.pasteFromClipboard(),
+    });
     private extraKeysAddon?: ExtraKeysAddon;
     private webglAddon?: WebglAddon;
     private canvasAddon?: CanvasAddon;
@@ -187,12 +191,38 @@ export class Xterm {
         terminal.loadAddon(this.touchAddon);
         // KK: extra-keys bar on touch devices, shown before the first fit so the shell starts at the final size
         if (this.isTouch) {
-            this.extraKeysAddon = new ExtraKeysAddon(parent, () => this.fitAddon.fit());
+            this.extraKeysAddon = new ExtraKeysAddon(parent, () => this.fitAddon.fit(), this.pasteFromClipboard);
             terminal.loadAddon(this.extraKeysAddon);
             if (!(urlOptions.disableExtraKeys ?? clientOptions.disableExtraKeys)) this.extraKeysAddon.show();
         }
         this.syncBackground();
         fitAddon.fit();
+    }
+
+    // KK: copy for the touch selection menu
+    @bind
+    private async copyToClipboard(text: string) {
+        if (!text) return;
+        const ok = await copyText(text);
+        this.overlayAddon.showOverlay(ok ? 'Copied' : 'Copy failed', 600);
+    }
+
+    // KK: paste for the extra-keys bar and the touch selection menu. Uses the Clipboard API when the
+    // browser (and every parent iframe's permissions policy) allows it, else a dialog with a native textarea.
+    @bind
+    private async pasteFromClipboard() {
+        const { terminal } = this;
+        const wasFocused = document.activeElement === terminal.textarea;
+        const text = await readText();
+        if (text !== undefined) {
+            if (text) terminal.paste(text);
+            if (wasFocused) terminal.focus();
+            return;
+        }
+        showPasteDialog(
+            pasted => terminal.paste(pasted),
+            () => terminal.focus()
+        );
     }
 
     // KK: paint the page with the terminal background so the padding around xterm doesn't show white
@@ -238,6 +268,8 @@ export class Xterm {
         );
         register(
             terminal.onSelectionChange(() => {
+                // KK: on touch the selection is built up while dragging; copying happens from the menu
+                if (this.isTouch) return;
                 if (this.terminal.getSelection() === '') return;
                 try {
                     document.execCommand('copy');
