@@ -7,6 +7,8 @@ on:
 
 jobs:
   build:
+    # KK: this publishes upstream's tsl0922/ttyd images; never run it in the fork
+    if: github.repository == 'tsl0922/ttyd'
     runs-on: ubuntu-24.04
     permissions:
       packages: write

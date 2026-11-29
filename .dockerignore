@@ -1,0 +1,5 @@
+build
+html/node_modules
+html/dist
+html/.yarn/cache
+html/.yarn/install-state.gz

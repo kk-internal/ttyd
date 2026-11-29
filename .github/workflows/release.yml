@@ -12,11 +12,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+      # KK: releases are tagged <upstream version>-KK[suffix], e.g. 1.7.7-KK or 1.7.7-KK.1;
+      # the part before -KK must match the version in CMakeLists.txt
       - name: Check version bump
         run: |
-          TAG=$(git describe --tags --match "[0-9]*.[0-9]*.[0-9]*" --abbrev=8)
+          TAG="$GITHUB_REF_NAME"
           VERSION=$(grep project CMakeLists.txt| awk '{print $3}')
-          if [ "$TAG" != "$VERSION" ]; then
+          if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+-KK ]]; then
+            echo "=== KK release tags must look like <version>-KK (e.g. $VERSION-KK), got: $TAG"
+            exit 1
+          fi
+          if [ "${TAG%%-KK*}" != "$VERSION" ]; then
             echo "=== Version in CMakeLists.txt and git tag does not match!"
             echo "=== Git Tag: $TAG, Version: $VERSION"
             exit 1
