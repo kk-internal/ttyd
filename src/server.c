@@ -74,6 +74,7 @@ static const struct option options[] = {{"port", required_argument, NULL, 'p'},
                                         {"ssl-ca", required_argument, NULL, 'A'},
                                         {"url-arg", no_argument, NULL, 'a'},
                                         {"writable", no_argument, NULL, 'W'},
+                                        {"readonly", no_argument, NULL, 'R'},
                                         {"terminal-type", required_argument, NULL, 'T'},
                                         {"client-option", required_argument, NULL, 't'},
                                         {"check-origin", no_argument, NULL, 'O'},
@@ -85,7 +86,7 @@ static const struct option options[] = {{"port", required_argument, NULL, 'p'},
                                         {"version", no_argument, NULL, 'v'},
                                         {"help", no_argument, NULL, 'h'},
                                         {NULL, 0, 0, 0}};
-static const char *opt_string = "p:i:U:c:H:u:g:s:w:I:b:P:f:6aSC:K:A:Wt:T:Om:oqBd:vh";
+static const char *opt_string = "p:i:U:c:H:u:g:s:w:I:b:P:f:6aSC:K:A:WRt:T:Om:oqBd:vh";
 
 static void print_help() {
   // clang-format off
@@ -105,7 +106,8 @@ static void print_help() {
           "    -s, --signal            Signal to send to the command when exit it (default: 1, SIGHUP)\n"
           "    -w, --cwd               Working directory to be set for the child program\n"
           "    -a, --url-arg           Allow client to send command line arguments in URL (eg: http://localhost:7681?arg=foo&arg=bar)\n"
-          "    -W, --writable          Allow clients to write to the TTY (readonly by default)\n"
+          "    -W, --writable          Allow clients to write to the TTY (default in the KK build)\n"
+          "    -R, --readonly          Do not allow clients to write to the TTY (overrides -W)\n"
           "    -t, --client-option     Send option to client (format: key=value), repeat to add more options\n"
           "    -T, --terminal-type     Terminal type to report, default: xterm-256color\n"
           "    -O, --check-origin      Do not allow websocket connection from different origin\n"
@@ -158,7 +160,7 @@ static void print_config() {
   if (server->exit_no_conn) lwsl_notice("  exit_no_conn: true\n");
   if (server->index != NULL) lwsl_notice("  custom index.html: %s\n", server->index);
   if (server->cwd != NULL) lwsl_notice("  working directory: %s\n", server->cwd);
-  if (!server->writable) lwsl_warn("The --writable option is not set, will start in readonly mode\n");
+  if (!server->writable) lwsl_notice("  readonly: true\n");
 }
 
 static struct server *server_new(int argc, char **argv, int start) {
@@ -345,6 +347,11 @@ int main(int argc, char **argv) {
   json_object_object_add(client_prefs, "isWindows", json_object_new_boolean(true));
 #endif
 
+  // KK: keep the 1.7.3 behaviour lab images rely on: writable by default, -R for readonly.
+  // Upstream 1.7.4+ is readonly unless -W is given; -W is still accepted, and -R wins over it.
+  bool readonly = false;
+  server->writable = true;
+
   // parse command line options
   int c;
   while ((c = getopt_long(start, argv, opt_string, options, NULL)) != -1) {
@@ -363,6 +370,9 @@ int main(int argc, char **argv) {
         break;
       case 'W':
         server->writable = true;
+        break;
+      case 'R':
+        readonly = true;
         break;
       case 'O':
         server->check_origin = true;
@@ -524,6 +534,7 @@ int main(int argc, char **argv) {
         return -1;
     }
   }
+  if (readonly) server->writable = false;
   server->prefs_json = strdup(json_object_to_json_string(client_prefs));
   json_object_put(client_prefs);
 

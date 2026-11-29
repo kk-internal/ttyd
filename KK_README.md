@@ -22,6 +22,9 @@ Loom walkthrough video (recorded for 1.7.3-KK; the build steps below have change
 - **`kk_output@` console logging.** Terminal output containing `kk_output@` is logged to the browser console as
   `[ttyd] <output>` (the echoed command line, containing `kk_output@$`, is skipped). Lab checks and the e2e
   tests depend on this; don't remove it.
+- **Writable by default, like 1.7.3.** Upstream 1.7.4+ starts read-only unless `-W` is given. Lab images
+  start ttyd without flags, so the KK build stays writable by default and keeps `-R`/`--readonly`
+  (which wins over `-W`); `-W` is accepted and does nothing extra.
 - **Mobile support** (touch devices only, desktop is unchanged):
   - Extra-keys bar under the terminal: Esc, Tab, sticky Ctrl/Alt (tap = next key, double-tap = lock),
     ^C, Paste, arrows, Home/End, PgUp/PgDn, `| ~ / -`, A−/A+.

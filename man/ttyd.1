@@ -79,7 +79,11 @@ Cross platform: macOS, Linux, FreeBSD/OpenBSD, OpenWrt/LEDE, Windows
 
 .PP
 -W, --writable
-      Allow clients to write to the TTY (readonly by default)
+      Allow clients to write to the TTY (default in the KK build)
+
+.PP
+-R, --readonly
+      Do not allow clients to write to the TTY (overrides -W)
 
 .PP
 -t, --client-option 
