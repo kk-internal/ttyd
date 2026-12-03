@@ -19,6 +19,29 @@ body {
     padding: 5px;
     height: calc(100% - 10px);
   }
+  // scrollbar styles from PR #2 (scrollbar-styles), braces fixed; dark values are the ones that applied
+  .xterm-viewport {
+    scrollbar-width: thin;
+    scrollbar-color: #444 transparent;
+
+    &::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background-color: #444;
+      border-radius: 2px;
+      border: 2px solid transparent;
+    }
+
+    &::-webkit-scrollbar-thumb:hover {
+      background-color: #555;
+    }
+  }
 }
 
 // KK: extra-keys bar under the terminal on touch devices (see xterm/addons/extra-keys.ts)
