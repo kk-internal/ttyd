@@ -1,44 +1,29 @@
-FROM sitespeedio/node:ubuntu-20.04-nodejs-16.13.1
-
-# Install CMAKE
-# https://www.softwarepronto.com/2022/09/dockerubuntu-installing-latest-cmake-on.html?lr=1
-RUN apt-get update \
-  && apt-get -y install build-essential \
-  && apt-get install -y wget \
-  && rm -rf /var/lib/apt/lists/* \
-  && wget https://github.com/Kitware/CMake/releases/download/v3.24.1/cmake-3.24.1-Linux-x86_64.sh \
-      -q -O /tmp/cmake-install.sh \
-      && chmod u+x /tmp/cmake-install.sh \
-      && mkdir /opt/cmake-3.24.1 \
-      && /tmp/cmake-install.sh --skip-license --prefix=/opt/cmake-3.24.1 \
-      && rm /tmp/cmake-install.sh \
-      && ln -s /opt/cmake-3.24.1/bin/* /usr/local/bin
-
-# Install other dependencies
-RUN apt-get update && apt-get install -y bash
-RUN apt-get install -y build-essential git libjson-c-dev libwebsockets-dev
-RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
-
-# Copy TTYD source code
+# KK: like manual.build.dockerfile, but rebuilds the frontend (html/ -> src/html.h) first,
+# so uncommitted html/ changes are included.
+#   docker build -t ttyd -f manual.build.html.dockerfile .
+#   docker run --rm -p 127.0.0.1:7681:7681 -it ttyd
+FROM node:20-bookworm AS frontend
 COPY ./ /ttyd
 WORKDIR /ttyd/html
-RUN npm install
-RUN npm run build
+RUN corepack enable && yarn install --immutable && yarn build
 
-# Build TTYD
+FROM ubuntu:24.04 AS builder
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends build-essential cmake git ca-certificates \
+       libjson-c-dev libwebsockets-dev libuv1-dev zlib1g-dev libssl-dev \
+  && rm -rf /var/lib/apt/lists/*
+COPY ./ /ttyd
+COPY --from=frontend /ttyd/src/html.h /ttyd/src/html.h
 WORKDIR /ttyd
-RUN mkdir build && cd build \
-  && cmake .. \
-  && make && make install
+RUN rm -rf build && mkdir build && cd build && cmake .. && make -j"$(nproc)" && make install
 
-# ARG TARGETARCH
-# RUN cp ./dist/${TARGETARCH}/ttyd /usr/bin/ttyd
+FROM ubuntu:24.04
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends tini libjson-c5 libwebsockets19t64 libwebsockets-evlib-uv libuv1t64 \
+  && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /usr/local/bin/ttyd /usr/local/bin/ttyd
 
 EXPOSE 7681
 WORKDIR /root
-
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["ttyd", "-W", "bash"]
-
-# Set Bash as the default command when the container runs
-# CMD ["bash"]
