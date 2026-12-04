@@ -33,6 +33,9 @@ Loom walkthrough video (recorded for 1.7.3-KK; the build steps below have change
     `execCommand('copy')` and a paste dialog when the Clipboard API is blocked.
   - Pinch to zoom the font (8–28px); the size is remembered per device in `localStorage`
     (`kk-ttyd:fontSize`) and overrides `fontSize` from the URL or server.
+  - On phones (touch screen with a short side under 600px) the server's `fontSize` is capped at 13px,
+    because labs start ttyd with `-t fontSize 16`, which leaves only ~39 columns on a phone. A `?fontSize=`
+    in the URL or the user's own pinch/A+ choice is not capped; tablets and desktops are unchanged.
 
 ### Client options
 
