@@ -76,6 +76,9 @@ export interface XtermOptions {
 const FONT_SIZE_MIN = 8;
 const FONT_SIZE_MAX = 28;
 const FONT_SIZE_STORAGE_KEY = 'kk-ttyd:fontSize';
+// KK: default font size cap on phones (touch screens whose short side is below PHONE_MAX_SCREEN_WIDTH css px)
+const PHONE_FONT_SIZE_MAX = 13;
+const PHONE_MAX_SCREEN_WIDTH = 600;
 
 function loadUserFontSize(): number | undefined {
     try {
@@ -509,6 +512,19 @@ export class Xterm {
         const { terminal, fitAddon, register } = this;
         // KK: the user's own font size choice on this device beats the server's / url's
         if (this.userFontSize !== undefined) prefs.fontSize = this.userFontSize;
+        // KK: on phones, cap the server's font size (labs start ttyd with `-t fontSize 16`, which leaves
+        // only ~39 columns on a phone). A size from the url or the user is left alone, as are desktops and
+        // tablets. Uses the screen's short side so rotating the phone doesn't change the size.
+        else if (
+            this.isTouch &&
+            Math.min(window.screen.width, window.screen.height) < PHONE_MAX_SCREEN_WIDTH &&
+            typeof prefs.fontSize === 'number' &&
+            prefs.fontSize > PHONE_FONT_SIZE_MAX &&
+            !('fontSize' in this.parseOptsFromUrlQuery(window.location.search))
+        ) {
+            console.log(`[ttyd] phone screen: fontSize ${prefs.fontSize} -> ${PHONE_FONT_SIZE_MAX}`);
+            prefs.fontSize = PHONE_FONT_SIZE_MAX;
+        }
         if (prefs.enableZmodem || prefs.enableTrzsz) {
             this.zmodemAddon = new ZmodemAddon({
                 zmodem: prefs.enableZmodem,
