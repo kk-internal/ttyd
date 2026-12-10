@@ -74,7 +74,7 @@ build_openssl() {
                 ;;
         esac
         env CC=gcc CROSS_COMPILE="${TARGET}-" CFLAGS="${openssl_cflags}" \
-            ./Configure "${openssl_target}" no-ssl3 no-err -DOPENSSL_SMALL_FOOTPRINT --prefix="${STAGE_DIR}" \
+            ./Configure "${openssl_target}" no-shared no-ssl3 no-err -DOPENSSL_SMALL_FOOTPRINT --prefix="${STAGE_DIR}" \
         && make -j"$(nproc)" all > /dev/null && make install_sw
     popd
 }
