@@ -9,12 +9,15 @@ CROSS_ROOT="${CROSS_ROOT:-/opt/cross}"
 STAGE_ROOT="${STAGE_ROOT:-/opt/stage}"
 BUILD_ROOT="${BUILD_ROOT:-/opt/build}"
 BUILD_TARGET="${BUILD_TARGET:-x86_64}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 ZLIB_VERSION="${ZLIB_VERSION:-1.3.2}"
 JSON_C_VERSION="${JSON_C_VERSION:-0.18}"
 OPENSSL_VERSION="${OPENSSL_VERSION:-3.6.1}"
 LIBUV_VERSION="${LIBUV_VERSION:-1.52.1}"
-LIBWEBSOCKETS_VERSION="${LIBWEBSOCKETS_VERSION:-4.5.7}"
+# KK: stay on 4.3.x; 4.4+/4.5.x drop the websocket on pastes over ~2 KB ("rx buffer underflow",
+# tsl0922/ttyd#1532). Re-check before moving to 5.1.1+.
+LIBWEBSOCKETS_VERSION="${LIBWEBSOCKETS_VERSION:-4.3.10}"
 
 build_zlib() {
     echo "=== Building zlib-${ZLIB_VERSION} (${TARGET})..."
@@ -68,7 +71,8 @@ build_openssl() {
         case ${BUILD_TARGET} in
             s390x) openssl_cflags="${openssl_cflags} -march=z10" ;;
             win32)
-                curl -sLo- https://github.com/openssl/openssl/pull/29826.patch | patch -p1
+                # KK: openssl/openssl#29826, kept in the repo: github.com rate-limits .patch downloads (HTTP 429)
+                patch -p1 < "${SCRIPT_DIR}/openssl-mingw-sio-udp-netreset.patch"
                 ;;
         esac
         env CC=gcc CROSS_COMPILE="${TARGET}-" CFLAGS="${openssl_cflags}" \
@@ -108,6 +112,9 @@ build_libwebsockets() {
     curl -fSsLo- "https://github.com/warmcat/libwebsockets/archive/v${LIBWEBSOCKETS_VERSION}.tar.gz" | tar xz -C "${BUILD_DIR}"
     pushd "${BUILD_DIR}/libwebsockets-${LIBWEBSOCKETS_VERSION}"
         sed -i 's/ websockets_shared//g' cmake/libwebsockets-config.cmake.in
+        # KK: 4.3.x also links the OpenSSL libs from pkg-config (the .so), which breaks the static link;
+        # 4.5.x only uses them when find_package(OpenSSL) fails. Drop that line.
+        sed -i '/list(APPEND OPENSSL_LIBRARIES ${PC_OPENSSL_LINK_LIBRARIES})/d' lib/tls/CMakeLists.txt
         rm -rf build && mkdir -p build && cd build
         cmake -DCMAKE_TOOLCHAIN_FILE="${BUILD_DIR}/cross-${TARGET}.cmake" \
             -DCMAKE_BUILD_TYPE=RELEASE \
