@@ -14,7 +14,9 @@ ZLIB_VERSION="${ZLIB_VERSION:-1.3.2}"
 JSON_C_VERSION="${JSON_C_VERSION:-0.18}"
 OPENSSL_VERSION="${OPENSSL_VERSION:-3.6.1}"
 LIBUV_VERSION="${LIBUV_VERSION:-1.52.1}"
-LIBWEBSOCKETS_VERSION="${LIBWEBSOCKETS_VERSION:-4.5.7}"
+# KK: stay on 4.3.x; 4.4+/4.5.x drop the websocket on pastes over ~2 KB ("rx buffer underflow",
+# tsl0922/ttyd#1532). Re-check before moving to 5.1.1+.
+LIBWEBSOCKETS_VERSION="${LIBWEBSOCKETS_VERSION:-4.3.10}"
 
 build_zlib() {
     echo "=== Building zlib-${ZLIB_VERSION} (${TARGET})..."
