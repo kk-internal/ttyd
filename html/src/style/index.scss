@@ -59,6 +59,10 @@ body.kk-has-extra-keys #terminal-container {
   gap: 4px;
   overflow-x: auto;
   overflow-y: hidden;
+  // KK: a swipe on the bar must not scroll (or go back on) the lab page around the iframe once the bar
+  // reaches its end, and vertical swipes on it do nothing
+  overscroll-behavior: contain;
+  touch-action: pan-x;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   border-top: 1px solid rgba(128, 128, 128, 0.35);
