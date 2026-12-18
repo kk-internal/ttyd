@@ -232,8 +232,10 @@ export class ExtraKeysAddon implements ITerminalAddon {
             this.send(key.send(this.activeMods(), app));
             this.releaseOnce();
         }
-        // re-focus only if the keyboard was already open, so arrows in `less` don't pop the keyboard up
-        if (this.wasFocused) this.terminal.focus();
+        // Never call focus() while xterm's textarea still has it: on Android, focus() after any user gesture
+        // brings the soft keyboard back even when the user had closed it, which hides this bar in the lab
+        // iframe. The mousedown preventDefault keeps the focus anyway, so this only restores a lost one.
+        if (this.wasFocused && document.activeElement !== this.terminal.textarea) this.terminal.focus();
     }
 
     private send(data: string) {
