@@ -268,7 +268,8 @@ export class Xterm {
         const text = await readText();
         if (text !== undefined) {
             if (text) terminal.paste(text);
-            if (wasFocused) terminal.focus();
+            // not while the textarea still has focus: on Android that reopens a closed soft keyboard
+            if (wasFocused && document.activeElement !== terminal.textarea) terminal.focus();
             return;
         }
         showPasteDialog(
